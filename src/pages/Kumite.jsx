@@ -57,6 +57,7 @@ function leerCombateGuardado(clave) {
 
 // `modoKansa`: es el mismo tablero que la Mesa, pero independiente: no publica nada
 // para la pantalla pública ni toca el tablero de la Mesa (cada ventana lleva su combate).
+// No tiene cronómetro: el fin del tiempo se marca a mano con un botón.
 function Kumite({ modoKansa = false, sistemaJueces = null }) {
   // El tablero ocupa el 100 % del alto de la pantalla (debajo del encabezado), sin scroll:
   // se achica si no entra y se agranda si sobra espacio.
@@ -136,6 +137,14 @@ function Kumite({ modoKansa = false, sistemaJueces = null }) {
     aplicar(iniciarEnchoSen)
     setTimerActive(false)
     setDuration(DURACION_ENCHO_SEN)
+  }
+
+  // Kansa marca el fin del tiempo y valen las mismas reglas que en la Mesa: gana quien tiene más puntos; con
+  // empate se va al Encho-Sen, y si el Encho-Sen termina sin puntos se decide por Hantei. Deshacerlo pide
+  // confirmación: el botón queda en el mismo lugar y un doble toque lo anularía sin querer.
+  const marcarFinDelTiempo = () => aplicar(agotarTiempo)
+  const deshacerFinDelTiempo = () => {
+    if (confirm('Se anula el fin del tiempo y el resultado que haya salido de ahí. ¿Seguro?')) aplicar(reanudarTiempo)
   }
 
   // Control de cronómetro
@@ -242,7 +251,7 @@ function Kumite({ modoKansa = false, sistemaJueces = null }) {
       hantei: porHantei,
       combatePrevio: combate.combatePrevio,
       origen: modoKansa ? 'kansa' : 'mesa',
-      duracionRestanteMs: duration,
+      duracionRestanteMs: modoKansa ? null : duration, // Kansa no lleva el reloj
       responsableMesa: leerResponsable().trim(),
       sistemaJueces,
       guardadoEn: new Date().toISOString(),
@@ -375,9 +384,26 @@ function Kumite({ modoKansa = false, sistemaJueces = null }) {
             </div>
           )}
 
-          {/* Sección de Categoría y cronómetro (Kansa solo ve la categoría) */}
+          {/* Sección de Categoría y cronómetro (Kansa no tiene reloj: marca a mano que el tiempo terminó) */}
           {modoKansa ? (
-            <div className="kumite-controls">{campoCategoria}</div>
+            <div className="kumite-controls">
+              {campoCategoria}
+
+              <div className="timer-buttons">
+                {combate.tiempoAgotado ? (
+                  <button type="button" onClick={deshacerFinDelTiempo} className="btn-timer btn-reset" disabled={guardadoKansa}>
+                    DESHACER FIN DEL TIEMPO
+                  </button>
+                ) : (
+                  // con el combate ya definido (puntos, descalificación o salida) el tiempo no cambia nada
+                  <button type="button" onClick={marcarFinDelTiempo} className="btn-timer btn-fin-tiempo" disabled={guardadoKansa || Boolean(resultado.ganador)}>
+                    TERMINÓ EL TIEMPO
+                  </button>
+                )}
+              </div>
+
+              {combate.enchoSen && <div className="encho-sen-badge">ENCHO-SEN</div>}
+            </div>
           ) : (
             <div className="kumite-controls">
               <AreaField variante="campo" />

@@ -253,6 +253,16 @@
   box-shadow: 0 0 0 1px #a6332a, 0 6px 16px rgba(166, 51, 42, 0.45);
 }
 
+/* Kansa: marca a mano que terminó el tiempo */
+.btn-fin-tiempo {
+  background: linear-gradient(135deg, #d97706 0%, #92400e 100%);
+  box-shadow: 0 3px 10px rgba(146, 64, 14, 0.45);
+}
+
+.btn-fin-tiempo::before {
+  content: '⏱';
+}
+
 /* Controles de Categoría y Combate */
 .kumite-controls {
   background-color: var(--bg-surface-2);

@@ -228,6 +228,47 @@ button{
     color: var(--text-secondary);
 }
 
+/* "Mi cuenta" dentro del menú, separada de la configuración que va debajo */
+.menuCuenta:not(:last-child) {
+    margin-bottom: 0.2rem;
+    border-bottom: 1px solid var(--border-color);
+    border-radius: 0.35rem 0.35rem 0 0;
+}
+
+/* -------------------- USUARIO EN USO -------------------- */
+/* En escritorio va al final, después del menú (order); con el menú contraído queda junto al botón */
+.usuarioZona {
+    order: 1;
+    display: flex;
+    min-width: 0;
+}
+
+.usuario {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+    max-width: 13rem;
+    padding: 2px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(128, 128, 128, 0.3);
+    background: rgba(128, 128, 128, 0.15);
+    color: var(--header-text);
+    font-size: 0.85rem;
+    line-height: 1.6;
+}
+
+.usuario:hover {
+    background: rgba(128, 128, 128, 0.28);
+}
+
+/* un nombre largo se corta con puntos suspensivos en lugar de agrandar el encabezado */
+.usuarioNombre {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* -------------------- MENÚ CONTRAÍDO (tablet y celular) -------------------- */
 .hamburguesa {
     display: none;
@@ -237,6 +278,21 @@ button{
     .headerContent {
         flex-wrap: wrap;
         justify-content: space-between;
+    }
+    /* ocupa solo el espacio que sobra junto al botón del menú: el nombre se recorta antes de bajar de línea */
+    .usuarioZona {
+        order: 0;
+        flex: 1 1 0;
+        justify-content: flex-end;
+        min-width: 2.25rem;
+    }
+    .usuarioZona + .hamburguesa {
+        margin-left: 0;
+    }
+    /* con el menú contraído, "Mi cuenta" ya está en la lista: no se repite */
+    .menuCuenta,
+    .menuSoloCuenta {
+        display: none;
     }
     .hamburguesa {
         display: block;
@@ -249,9 +305,13 @@ button{
         cursor: pointer;
     }
     .headerContent2 {
+        order: 2;
         display: none;
         flex: 0 0 100%;
         min-width: 100%;
+    }
+    .hamburguesa {
+        order: 1;
     }
     /* abierto: se despliega encima del contenido, sin empujarlo */
     .headerContent2.navAbierta {

@@ -13,7 +13,11 @@ function Header() {
   const { user, perfil, esSuperAdmin, puede, puedeAlguno } = useAuth()
   const seccionesConfig = seccionesVisibles({ esSuperAdmin, puede })
   const hayConfiguracion = seccionesConfig.length > 0
-  const nombreCuenta = perfil?.nombre_visible || perfil?.nombre_usuario || user?.email
+  // Quién está usando el sistema. Si solo se conoce el email, se muestra la parte de antes de la @
+  const nombreEnUso = perfil?.nombre_visible || perfil?.nombre_usuario || user?.email?.split('@')[0]
+  // el detalle (para el cartelito al apoyar el mouse) suma el usuario, o el email si no hay perfil
+  const identificador = perfil?.nombre_usuario || user?.email
+  const sesionDe = identificador && identificador !== nombreEnUso ? `${nombreEnUso} (${identificador})` : nombreEnUso
   const [menuAbierto, setMenuAbierto] = useState(false)
   const menuRef = useRef(null)
   // En tablet y celular el menú se contrae detrás de un botón
@@ -48,6 +52,14 @@ function Header() {
           <h1 className={s.logo}>IPPONIA</h1>
         </Link>
         {user && <EstadoConexion />}
+        {user && (
+          <div className={s.usuarioZona}>
+            <Link to="/cuenta" className={s.usuario} title={`Sesión iniciada como ${sesionDe}`} aria-label={`Sesión iniciada como ${sesionDe}. Ir a Mi cuenta`}>
+              <span aria-hidden="true">👤</span>
+              <span className={s.usuarioNombre}>{nombreEnUso}</span>
+            </Link>
+          </div>
+        )}
         <button
           type="button"
           className={s.hamburguesa}
@@ -73,18 +85,26 @@ function Header() {
                   onMouseEnter={() => setMenuAbierto(true)}
                   onMouseLeave={() => setMenuAbierto(false)}
                 >
-                  <Link to="/cuenta" title={nombreCuenta} aria-haspopup={hayConfiguracion ? 'menu' : undefined}>
+                  <Link to="/cuenta" aria-haspopup="menu">
                     Mi cuenta
                   </Link>
-                  {menuAbierto && hayConfiguracion && (
-                    <div className={s.menuConfigLista} role="menu" onClick={() => setMenuAbierto(false)}>
+                  {/* Al pasar el mouse: "Mi cuenta" (lo mismo que el clic) y, si el rol la tiene, la configuración */}
+                  {menuAbierto && (
+                    <div className={`${s.menuConfigLista} ${hayConfiguracion ? '' : s.menuSoloCuenta}`} role="menu" onClick={() => setMenuAbierto(false)}>
                       <div className={s.menuConfigCaja}>
-                        <span className={s.menuConfigTitulo}>Configuración</span>
-                        {seccionesConfig.map((sec) => (
-                          <Link key={sec.a} to={sec.a} role="menuitem">
-                            {sec.texto}
-                          </Link>
-                        ))}
+                        <Link to="/cuenta" role="menuitem" className={s.menuCuenta}>
+                          Mi cuenta
+                        </Link>
+                        {hayConfiguracion && (
+                          <>
+                            <span className={s.menuConfigTitulo}>Configuración</span>
+                            {seccionesConfig.map((sec) => (
+                              <Link key={sec.a} to={sec.a} role="menuitem">
+                                {sec.texto}
+                              </Link>
+                            ))}
+                          </>
+                        )}
                       </div>
                     </div>
                   )}
