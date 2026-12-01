@@ -1200,3 +1200,72 @@
     line-height: 1;
   }
 }
+
+/* ===== Controles deshabilitados (combate ya definido o guardado) ===== */
+.btn-control:disabled,
+.btn-salida:disabled,
+.btn-timer:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.falta-celda.falta-bloqueada {
+  cursor: not-allowed;
+}
+
+.falta-celda.falta-bloqueada:not(.falta-marcada) {
+  opacity: 0.4;
+}
+
+/* ===== Resultado por Hantei ===== */
+.resultado-hantei {
+  background-color: #312e81;
+  color: #ffffff;
+  border-bottom-color: #1e1b4b;
+}
+
+.hantei-titulo {
+  width: 100%;
+  color: #ffd54f;
+  font-size: 1.9rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.btn-hantei {
+  padding: 0.6rem 1.25rem;
+  border: 2px solid #ffffff;
+  border-radius: 0.375rem;
+  font-size: 0.95rem;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.btn-hantei-shiro {
+  background: #ffffff;
+  color: #111111;
+}
+
+.btn-hantei-aka {
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+.resultado-por-hantei {
+  margin-bottom: 0.5rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.resultado-acciones .btn-corregir {
+  padding: 15px 20px;
+  border: 2px solid currentColor;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  font-weight: bold;
+  cursor: pointer;
+}

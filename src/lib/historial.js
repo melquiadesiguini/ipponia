@@ -1,5 +1,5 @@
 import writeExcelFile from 'write-excel-file/browser'
-import { numeroONull } from './jurado'
+import { numeroONull } from './jurado.js'
 
 // Datos del historial listos para mostrar y exportar (Excel o CSV).
 // Cada resultado ocupa una fila y cada juez una columna fija, así los resultados de 3 y de 5 jueces
@@ -10,6 +10,29 @@ import { numeroONull } from './jurado'
 
 export const NOMBRES_MODULO = { kata: 'Kata', kobudo: 'Kobudo', destreza: 'Destreza', kumite: 'Kumite' }
 export const COLUMNAS_JUECES = ['Juez Nº1', 'Juez Nº2', 'Juez Nº3', 'Juez Nº4', 'Juez Central']
+
+// 12340 ms -> "00:12.34"
+const tiempoTexto = (ms) => {
+  const dos = (n) => String(Math.floor(n)).padStart(2, '0')
+  return `${dos(ms / 60000)}:${dos((ms % 60000) / 1000)}.${dos((ms % 1000) / 10)}`
+}
+
+// Lo que ayuda a entender un resultado: Kansa, Encho-Sen, Hantei, desempates, correcciones y el tiempo
+function observaciones(r) {
+  if (r.tabla === 'kumite') {
+    const previo = r.combate_previo
+    return [
+      r.origen === 'kansa' && 'Cargado por Kansa',
+      r.encho_sen && (previo ? `Encho-Sen (antes ${previo.shiro} - ${previo.aka})` : 'Encho-Sen'),
+      r.hantei && 'Definido por Hantei',
+    ]
+  }
+  return [
+    r.tipo_carga === 'desempate' && 'Pasada de desempate',
+    r.tipo_carga === 'correccion' && 'Corrige una carga anterior',
+    r.modulo === 'destreza' && r.duracion_restante_ms != null && `Tiempo restante ${tiempoTexto(r.duracion_restante_ms)}`,
+  ]
+}
 
 // Prefijo de las columnas de cada juez en la tabla, en el orden de COLUMNAS_JUECES
 const PREFIJOS_JUECES = ['juez1', 'juez2', 'juez3', 'juez4', 'juez_central']
@@ -28,6 +51,7 @@ export function filaDeResultado(r, nombresTorneos = {}) {
     area: r.area ?? null,
     responsable: r.responsable_mesa ?? '',
     sistema: r.sistema_jueces ?? null,
+    observaciones: observaciones(r).filter(Boolean).join(' · '),
   }
 
   if (esKumite) {
@@ -67,7 +91,7 @@ export function filaDeResultado(r, nombresTorneos = {}) {
 const ENCABEZADOS = [
   'Fecha y hora', 'Torneo', 'Módulo', 'Área', 'Ronda', 'Competidor', 'Kata / categoría', 'Sistema de jueces',
   ...COLUMNAS_JUECES.flatMap((c) => [`${c} - nombre`, `${c} - puntaje`]),
-  'Responsable de mesa', 'Puntaje final / resultado',
+  'Responsable de mesa', 'Puntaje final / resultado', 'Observaciones',
 ]
 
 const vacioANull = (v) => (v === '' || v === undefined ? null : v)
@@ -86,6 +110,7 @@ function valoresDeFila(f) {
     ...f.jueces.flatMap((j) => (j ? [vacioANull(j.nombre), j.puntaje] : [null, null])),
     vacioANull(f.responsable),
     f.puntajeFinal ?? vacioANull(f.resultadoKumite),
+    vacioANull(f.observaciones),
   ]
 }
 

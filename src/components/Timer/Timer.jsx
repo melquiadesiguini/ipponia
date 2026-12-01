@@ -7,6 +7,7 @@ export default function Timer({
   timerActive,
   controlTimer,
   onTimeUp,
+  onEditar, // se avisa cuando el tiempo se cambia a mano
 }) {
   // Refs para siempre llamar a la versión más reciente sin reiniciar el intervalo
   const durationRef = useRef(duration)
@@ -65,16 +66,19 @@ export default function Timer({
     .toString()
     .padStart(2, '0')
 
+  const cargarTiempo = (ms) => {
+    setDuration(ms)
+    onEditar?.(ms)
+  }
+
   const handleMinutosChange = (e) => {
     const nuevosMinutos = Math.max(0, Number(e.target.value) || 0)
-    setDuration(nuevosMinutos * 60000 + (duration % 60000))
+    cargarTiempo(nuevosMinutos * 60000 + (duration % 60000))
   }
 
   const handleSegundosChange = (e) => {
     const nuevosSegundos = Math.min(59, Math.max(0, Number(e.target.value) || 0))
-    setDuration(
-      Math.floor(duration / 60000) * 60000 + nuevosSegundos * 1000 + (duration % 1000)
-    )
+    cargarTiempo(Math.floor(duration / 60000) * 60000 + nuevosSegundos * 1000 + (duration % 1000))
   }
 
   return (

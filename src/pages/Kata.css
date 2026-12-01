@@ -1104,3 +1104,50 @@
   padding: 10px 36px;
   font-size: 16px;
 }
+
+/* ===== Guardar al confirmar: "Corregir" y la aclaración del cartel ===== */
+.btn-corregir-jurado {
+  position: absolute;
+  top: clamp(10px, 1.8vh, 24px);
+  left: clamp(10px, 1.5vw, 24px);
+  z-index: 2;
+  padding: 0.5rem 1rem;
+  border: 2px dashed var(--border-color);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: clamp(14px, 2vh, 20px);
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.results-guardado-ayuda {
+  font-size: 0.6em;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+/* lugar a los costados para que un nombre largo no quede debajo de "Corregir" ni de la X */
+@media (min-width: 641px) {
+  .results-overlay:not(.pantalla-publica) .system-badge {
+    padding-left: 9rem;
+    padding-right: 9rem;
+  }
+}
+
+/* en el celular va en su propio renglón */
+@media (max-width: 640px) {
+  .btn-corregir-jurado {
+    position: static;
+    align-self: flex-start;
+  }
+}
+
+/* celular: el nombre más chico, así no se parte a mitad de una palabra */
+@media (max-width: 640px) {
+  .results-overlay .system-badge {
+    font-size: clamp(1.75rem, 9vw, 2.75rem);
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+}

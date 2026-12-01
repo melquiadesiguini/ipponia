@@ -12,6 +12,9 @@ export function readRonda() {
   }
 }
 
+// La ronda con la que se guarda un resultado: sin número puesto es la 1
+export const rondaDeCarga = () => Number(readRonda()) || 1
+
 function escribir(valor) {
   try {
     if (valor) localStorage.setItem(STORAGE_KEY, valor)

@@ -5,18 +5,25 @@
 // 'storage' y lo muestra entre competidores.
 //
 // Reglas:
-//   * Es un ranking por ronda: el primer puntaje de otra ronda (u otro módulo o área) empieza uno nuevo.
-//   * Si un competidor puntúa de nuevo y NO está empatado, es una corrección: vale el último puntaje.
+//   * Es un ranking por ronda: el primer puntaje de otra ronda (u otro módulo) empieza uno nuevo. Las rondas no
+//     acumulan. El área no separa rankings: corregirla a mitad de categoría no borra la lista.
+//   * Si un competidor puntúa de nuevo, la mesa dice qué es: una corrección (vale el puntaje nuevo, en lugar del
+//     último que tenía) o una pasada de desempate. Sin indicarlo: si está empatado es desempate, y si no, corrección.
+//   * Dos nombres son el mismo competidor aunque cambien mayúsculas, espacios o acentos (la ñ sí cuenta). La mesa
+//     confirma antes de unirlos (ver `buscarEnRanking`).
 //   * Desempate con el sistema de 5 jueces (a igual puntaje final): gana quien tenga el MENOR puntaje más alto;
 //     si también empatan, quien tenga el MAYOR puntaje más alto. Con 3 jueces no hay criterio de desempate.
+//     El criterio vale solo si TODOS los que tienen ese puntaje se puntuaron con 5 jueces: si en la categoría se
+//     cambió de sistema y alguno se puntuó con 3, no hay con qué compararlo y quedan todos empatados.
 //   * Si siguen empatados, comparten puesto (1.º, 2.º, 2.º, 4.º) y quedan marcados: deben volver a pasar.
 //     Cuando un competidor EMPATADO puntúa de nuevo, ese puntaje es de desempate: no reemplaza al original, se
 //     guarda aparte y solo ordena a los empatados entre sí (con los mismos criterios de arriba). Mientras algún
 //     empatado no haya vuelto a pasar, el empate sigue. Si vuelven a empatar, pasan otra vez.
 //     Entre empatados se lista primero a quien puntuó antes.
 //   * Se muestran los 8 primeros puestos (si hay empate en el 8.º, entran todos los empatados).
-//   * "Siguiente ronda" muestra el ranking de la ronda; "Finalizar categoría" muestra el podio (3 primeros) y,
-//     si hay empate en el podio, no cierra la categoría hasta resolverlo (ver `resultadoDeCategoria`).
+//   * "Siguiente ronda" muestra el ranking de la ronda y no avanza si hay un empate entre los 8 mejores
+//     (ver `empatesDeRonda`). "Finalizar categoría" muestra el podio (3 primeros) y, si hay empate en el podio,
+//     no cierra la categoría hasta resolverlo (ver `resultadoDeCategoria`).
 //   * El ranking se borra al cerrar la categoría (termina la entrega de premios) o con "Quitar ranking".
 //   * Un ranking de más de 12 horas se considera olvidado (alguien no cerró la categoría) y no se muestra.
 
@@ -27,7 +34,15 @@ const VIGENCIA_MS = 12 * 60 * 60 * 1000
 
 const redondear = (n) => Math.round(Number(n) * 100) / 100
 const numeroOnull = (n) => (n == null || n === '' || !Number.isFinite(Number(n)) ? null : redondear(n))
-const normalizar = (texto) => String(texto ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+// "  José   PÉREZ " -> "jose perez". Saca los acentos pero respeta la ñ (Peña y Pena son dos apellidos)
+export const claveDeNombre = (texto) =>
+  String(texto ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .normalize('NFD')
+    .replace(/(?!(?<=n)\u0303)[\u0300-\u036f]/g, '')
+    .normalize('NFC')
 
 // Almacenamiento del navegador, tolerante a que no esté disponible (modo privado, pruebas en Node)
 function almacenLocal() {
@@ -41,40 +56,41 @@ function almacenLocal() {
 
 const conCincoJueces = (r) => r.sistema === 5 && r.menor != null && r.mayor != null
 
-// Compara dos resultados: negativo si `a` va antes, positivo si va `b`, 0 si están empatados.
-// Mismo puntaje final y los dos con 5 jueces: primero el menor puntaje más alto, después el mayor puntaje más alto.
-export function comparar(a, b) {
-  if (a.puntaje !== b.puntaje) return b.puntaje - a.puntaje
-  if (conCincoJueces(a) && conCincoJueces(b)) {
-    if (a.menor !== b.menor) return b.menor - a.menor
-    if (a.mayor !== b.mayor) return b.mayor - a.mayor
-  }
-  return 0
-}
-
-// Parte una lista ya ordenada en bloques de iguales según `clave(elemento)`
-function bloquesDeIguales(ordenados, clave) {
+// Parte una lista ya ordenada en bloques de iguales: `iguales(a, b)` dice si dos seguidos van juntos
+function bloquesDeIguales(ordenados, iguales) {
   const bloques = []
   for (const f of ordenados) {
     const ultimo = bloques[bloques.length - 1]
-    if (ultimo && comparar(clave(ultimo[0]), clave(f)) === 0) ultimo.push(f)
+    if (ultimo && iguales(ultimo[0], f)) ultimo.push(f)
     else bloques.push([f])
   }
   return bloques
+}
+
+// Ordena (de mejor a peor) y agrupa en bloques de empatados. `de(f)` es el puntaje que se compara de cada uno:
+// el original, o el de una pasada de desempate. Entre empatados va primero quien puntuó antes.
+// El criterio se decide mirando a todos los del mismo puntaje juntos, no de a pares: comparando de a dos,
+// con sistemas de jueces mezclados el orden terminaba dependiendo del orden en que se habían cargado.
+function bloquesPorPuntaje(filas, de) {
+  const porPuntaje = [...filas].sort((a, b) => de(b).puntaje - de(a).puntaje || a.en - b.en)
+  return bloquesDeIguales(porPuntaje, (a, b) => de(a).puntaje === de(b).puntaje).flatMap((grupo) => {
+    if (!grupo.every((f) => conCincoJueces(de(f)))) return [grupo]
+    // primero el menor puntaje más alto, después el mayor puntaje más alto
+    const orden = [...grupo].sort((a, b) => de(b).menor - de(a).menor || de(b).mayor - de(a).mayor || a.en - b.en)
+    return bloquesDeIguales(orden, (a, b) => de(a).menor === de(b).menor && de(a).mayor === de(b).mayor)
+  })
 }
 
 // Resuelve un bloque de empatados con sus puntajes de desempate: la vuelta k solo cuenta si TODOS pasaron
 function resolverDesempate(bloque, k) {
   if (bloque.length <= 1) return [bloque]
   if (!bloque.every((f) => (f.desempates?.length ?? 0) > k)) return [bloque]
-  const orden = [...bloque].sort((a, b) => comparar(a.desempates[k], b.desempates[k]) || a.en - b.en)
-  return bloquesDeIguales(orden, (f) => f.desempates[k]).flatMap((sub) => resolverDesempate(sub, k + 1))
+  return bloquesPorPuntaje(bloque, (f) => f.desempates[k]).flatMap((sub) => resolverDesempate(sub, k + 1))
 }
 
 // Todos los competidores en bloques de puesto: un bloque de más de uno es un empate sin resolver
 export function agruparPuestos(filas = []) {
-  const ordenadas = [...filas].sort((a, b) => comparar(a, b) || a.en - b.en)
-  return bloquesDeIguales(ordenadas, (f) => f).flatMap((bloque) => resolverDesempate(bloque, 0))
+  return bloquesPorPuntaje(filas, (f) => f).flatMap((bloque) => resolverDesempate(bloque, 0))
 }
 
 // Para los competidores con el MISMO puntaje final y 5 jueces, qué puntaje los distinguió:
@@ -122,17 +138,36 @@ export function resultadoDeCategoria(ranking) {
   return { estado: empates.length ? 'empate' : 'listo', filas, empates }
 }
 
+// ¿Un puntaje de este módulo y esta ronda sigue este ranking? (una categoría ya cerrada no se sigue)
+const sigueElRanking = (ranking, modulo, ronda) =>
+  Boolean(ranking) && ranking.cierre !== 'categoria' && ranking.modulo === modulo && ranking.ronda === ronda
+
+// ¿Ya hay en esta ronda alguien con ese nombre? Devuelve null, o
+//   { competidor, puntaje (el último que tiene), empatado }
+export function buscarEnRanking(ranking, competidor, { modulo, ronda = null }) {
+  if (!sigueElRanking(ranking, modulo, ronda)) return null
+  const id = claveDeNombre(competidor)
+  const bloque = agruparPuestos(ranking.filas).find((b) => b.some((f) => f.id === id))
+  if (!bloque) return null
+  const fila = bloque.find((f) => f.id === id)
+  const ultimo = fila.desempates?.length ? fila.desempates[fila.desempates.length - 1] : fila
+  return { competidor: fila.competidor, puntaje: ultimo.puntaje, empatado: bloque.length > 1 }
+}
+
+// Empates entre los 8 mejores que hay que resolver antes de pasar de ronda (puestos, por ejemplo [1, 4])
+export const empatesDeRonda = (ranking) => puestosEmpatados(posiciones(ranking?.filas ?? [], MAX_PUESTOS))
+
 // Suma un resultado al ranking. Función pura: devuelve el ranking nuevo sin tocar el anterior.
 //   ranking: el actual (o null)   resultado: { modulo, area, ronda, competidor, kata, puntaje, ahora }
 //   sistema (3 o 5 jueces), menor y mayor: el puntaje más bajo y el más alto de los jueces (para el desempate)
+//   intencion: 'correccion' | 'desempate' | 'normal' o sin indicar (decide solo según haya empate o no)
 export function agregarResultado(
   ranking,
-  { modulo, area = null, ronda = null, competidor, kata = null, puntaje, sistema = null, menor = null, mayor = null, ahora = Date.now() }
+  { modulo, area = null, ronda = null, competidor, kata = null, puntaje, sistema = null, menor = null, mayor = null, intencion = 'normal', ahora = Date.now() }
 ) {
-  // una categoría ya cerrada no se sigue: el primer puntaje de la siguiente empieza un ranking nuevo
-  const mismoGrupo = ranking && ranking.cierre !== 'categoria' && ranking.modulo === modulo && ranking.area === area && ranking.ronda === ronda
-  const filas = mismoGrupo ? ranking.filas : []
-  const id = normalizar(competidor) || `sin-nombre-${ahora}`
+  const filas = sigueElRanking(ranking, modulo, ronda) ? ranking.filas : []
+  const id = claveDeNombre(competidor) || `sin-nombre-${ahora}`
+  const nombre = String(competidor ?? '').trim() || 'Sin nombre'
   const dato = {
     puntaje: redondear(puntaje),
     sistema: sistema == null ? null : Number(sistema),
@@ -140,6 +175,16 @@ export function agregarResultado(
     mayor: numeroOnull(mayor),
   }
   const base = { modulo, area, ronda, actualizadoEn: ahora, ultimo: id, cierre: null }
+
+  // Corrección: el puntaje nuevo reemplaza al último que tenía (el de desempate, si ya había vuelto a pasar)
+  const anterior = filas.find((f) => f.id === id)
+  if (intencion === 'correccion' && anterior) {
+    const propios = anterior.desempates ?? []
+    const corregida = propios.length
+      ? { ...anterior, desempates: [...propios.slice(0, -1), { ...dato, en: propios[propios.length - 1].en }] }
+      : { ...anterior, ...dato, competidor: nombre, kata: String(kata ?? '').trim() || null }
+    return { ...base, filas: filas.map((f) => (f.id === id ? corregida : f)) }
+  }
 
   // ¿Es un puntaje de desempate? Sí, si el competidor ya está en el ranking y hoy está empatado.
   const bloque = agruparPuestos(filas).find((b) => b.some((f) => f.id === id))
@@ -159,7 +204,7 @@ export function agregarResultado(
 
   const entrada = {
     id,
-    competidor: String(competidor ?? '').trim() || 'Sin nombre',
+    competidor: nombre,
     kata: String(kata ?? '').trim() || null,
     ...dato,
     desempates: [],

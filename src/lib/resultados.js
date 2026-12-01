@@ -13,9 +13,9 @@ import { leerDatosCuenta, leerTorneoAbierto } from './datosOffline'
 
 // Guarda un resultado (Kata, Kobudo, Destreza o Kumite) en la base de datos, en la
 // organización del usuario. Devuelve { ok: true } o { ok: false, motivo, error }.
-// motivo: 'sin-configurar' | 'sin-sesion' | 'sin-organizacion' | 'sin-conexion' | 'error'
-// Sin conexión el resultado no se pierde: queda en una cola en este dispositivo (`pendiente: true`)
-// y se envía solo cuando vuelve internet (ver sincronizarPendientes).
+// motivo: 'sin-configurar' | 'sin-sesion' | 'sin-organizacion' | 'sin-conexion' | 'rechazado' | 'error'
+// Un resultado confirmado no se pierde: si no hay conexión o la base lo rechaza, queda en una cola en
+// este dispositivo (`pendiente: true`, ver sincronizarPendientes).
 export async function guardarResultado({ modulo, payload }) {
   if (!supabase) return { ok: false, motivo: 'sin-configurar' }
 
@@ -45,17 +45,21 @@ export async function guardarResultado({ modulo, payload }) {
 
   const { error } = await supabase.from(tabla).insert(fila)
   if (!error) return { ok: true }
-  if (!esErrorDeRed(error)) return { ok: false, motivo: 'error', error }
 
-  // Sin conexión: se guarda en la cola con la hora real del resultado y el torneo que estaba abierto
+  // No llegó a la base (sin conexión o rechazado): se guarda en la cola con la hora real del resultado y el
+  // torneo que estaba abierto. Sin conexión se envía solo; un rechazo espera a que se toque "Reintentar".
+  const sinRed = esErrorDeRed(error)
   const torneo = leerTorneoAbierto(orgId)
   cola.agregar({
     id: fila.id,
     tabla,
     creadoPor: userId,
+    problema: sinRed ? null : mensajeDe(error),
     fila: { ...fila, creado_en: payload.guardadoEn ?? new Date().toISOString(), ...(torneo?.id ? { torneo_id: torneo.id } : {}) },
   })
-  return { ok: false, motivo: 'sin-conexion', pendiente: true, error }
+  return sinRed
+    ? { ok: false, motivo: 'sin-conexion', pendiente: true, error }
+    : { ok: false, motivo: 'rechazado', pendiente: true, mensaje: mensajeDe(error), error }
 }
 
 // Envía lo que quedó en la cola sin conexión. Se llama al volver internet, al abrir la app y cada tanto.
@@ -119,6 +123,7 @@ export async function borrarResultado(tabla, id) {
 // Texto corto para avisar al usuario cómo terminó el guardado en la nube
 export function mensajeGuardado(r) {
   if (r.ok) return '☁️ Guardado también en la nube.'
+  if (r.motivo === 'rechazado') return `No se pudo guardar en la nube: ${r.mensaje} El resultado quedó en este dispositivo: cuando esté resuelto, tocá "Reintentar" en el aviso de arriba.`
   if (r.pendiente) return '📴 Sin conexión: quedó guardado en este dispositivo y se enviará solo cuando vuelva internet.'
   if (r.motivo === 'sin-conexion') return 'Sin conexión: no se pudo guardar. Revisá tu conexión a internet.'
   if (r.motivo === 'sin-sesion') return 'Guardado solo en este navegador (iniciá sesión para guardarlo en la nube).'

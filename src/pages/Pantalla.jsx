@@ -93,6 +93,7 @@ function CartelGanador({ lado, state }) {
   return (
     <div className={`pk-ganador pk-ganador-${lado}`}>
       <div className="pk-ganador-label">🏆 GANADOR</div>
+      {state.porHantei && <div className="pk-ganador-hantei">POR HANTEI</div>}
       <div className="pk-ganador-nombre">{nombreDe(lado)}</div>
       <div className="pk-ganador-card">
         <div className="pk-ganador-card-label">Puntaje final</div>
@@ -100,6 +101,19 @@ function CartelGanador({ lado, state }) {
       </div>
       <div className="pk-ganador-vs">
         vs {nombreDe(rival)}: {state[rival].total}
+      </div>
+    </div>
+  )
+}
+
+// Terminó el Encho-Sen sin puntos: el público ve que van a decidir los jueces
+function CartelHantei({ state }) {
+  const nombreDe = (l) => state[l].nombre || NOMBRE_POR_DEFECTO[l]
+  return (
+    <div className="pk-ganador pk-hantei">
+      <div className="pk-hantei-titulo">RESULTADO POR HANTEI</div>
+      <div className="pk-ganador-vs">
+        {nombreDe('shiro')} vs {nombreDe('aka')}
       </div>
     </div>
   )
@@ -120,6 +134,7 @@ function PantallaKumite({ state, area }) {
         <Competidor lado="aka" titulo="AKA (ROJO)" datos={state.aka} />
       </div>
 
+      {state.hantei && <CartelHantei state={state} />}
       {state.ganador && <CartelGanador lado={state.ganador} state={state} />}
     </div>
   )

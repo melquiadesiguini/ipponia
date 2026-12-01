@@ -42,11 +42,13 @@ export function ListaRanking({ filas, ultimo }) {
 //   parcial    "Ver ranking" mientras se arma: los 8 mejores
 //   ronda      al tocar "Siguiente ronda": los 8 mejores de la ronda que terminó
 //   empate     al tocar "Finalizar categoría" con empate en el podio: hay que desempatar
+//   empate-ronda  al tocar "Siguiente ronda" con un empate entre los 8 mejores: hay que desempatar
 //   categoria  al tocar "Finalizar categoría" con el podio definido: resultado de la categoría
 //   quitar     al tocar "Quitar ranking" desde "Ver ranking": confirmación antes de borrarlo
-// `mesa` es lo que devuelve useRankingMesa.
-export function RankingMesa({ mesa }) {
-  const { vista, cerrarVista: onCerrar, confirmarCategoria: onConfirmar, pedirQuitar, cancelarQuitar, quitarRanking } = mesa
+// `mesa` es lo que devuelve useRankingMesa. Con `puedeAvanzar`, la ventana de "Ver ranking" también ofrece
+// "Siguiente ronda" y "Finalizar categoría" (además del cartel de cada resultado).
+export function RankingMesa({ mesa, puedeAvanzar = false }) {
+  const { vista, cerrarVista: onCerrar, confirmarCategoria: onConfirmar, pedirQuitar, cancelarQuitar, quitarRanking, siguienteRonda, finalizar } = mesa
   if (!vista) return null
   const { tipo, ranking } = vista
   const filas = posiciones(ranking.filas, tipo === 'categoria' ? PUESTOS_PODIO : MAX_PUESTOS)
@@ -56,6 +58,7 @@ export function RankingMesa({ mesa }) {
     parcial: 'Ranking · los 8 mejores',
     ronda: `Fin de la ronda ${ranking.ronda ?? ''} · los 8 mejores`,
     empate: 'Hay un empate en el podio',
+    'empate-ronda': 'Hay un empate: todavía no se puede pasar de ronda',
     categoria: 'Resultado de la categoría',
     quitar: '¿Quitar el ranking?',
   }
@@ -96,6 +99,16 @@ export function RankingMesa({ mesa }) {
               <button type="button" className="pr-btn pr-btn-quitar" onClick={pedirQuitar}>
                 Quitar ranking
               </button>
+              {puedeAvanzar && (
+                <>
+                  <button type="button" className="pr-btn" onClick={finalizar}>
+                    Finalizar categoría
+                  </button>
+                  <button type="button" className="pr-btn" onClick={siguienteRonda}>
+                    Siguiente ronda
+                  </button>
+                </>
+              )}
               <button type="button" className="pr-btn pr-btn-primario" onClick={onCerrar}>
                 Cerrar
               </button>

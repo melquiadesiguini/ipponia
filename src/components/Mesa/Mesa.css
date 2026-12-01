@@ -1,0 +1,53 @@
+/* ===== Avisos de la mesa (Kumite, Kata, Kobudo y Destreza) ===== */
+.mesa-aviso,
+.mesa-sin-confirmar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 0.75rem;
+  width: min(60rem, 100%);
+  margin: 0 auto 0.6rem;
+  padding: 0.55rem 1rem;
+  border-radius: 0.6rem;
+  border: 2px solid;
+  font-size: 0.95rem;
+  line-height: 1.35;
+  text-align: center;
+  /* fondo claro y texto oscuro en los dos temas: se tiene que leer siempre */
+  color: #111827;
+}
+
+.mesa-aviso-ok {
+  background: #dcfce7;
+  border-color: #16a34a;
+}
+
+.mesa-aviso-error {
+  background: #fee2e2;
+  border-color: #dc2626;
+}
+
+.mesa-sin-confirmar {
+  background: #fef3c7;
+  border-color: #d97706;
+}
+
+.mesa-aviso button,
+.mesa-sin-confirmar button {
+  padding: 0.35rem 0.9rem;
+  border: 1px solid #111827;
+  border-radius: 0.45rem;
+  background: #ffffff;
+  color: #111827;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mesa-aviso button.mesa-aviso-cerrar {
+  padding: 0.1rem 0.55rem;
+  border-color: transparent;
+  background: transparent;
+  font-size: 1.2rem;
+  line-height: 1;
+}

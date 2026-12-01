@@ -16,6 +16,23 @@
 //   timestamp       texto    lo mismo en formato local (solo para mostrar)
 // La base además guarda `creado_en` (timestamptz, hora del servidor) y `creado_por` (uuid).
 
+// Las notas de los jueces van de 5 a 10 (la base también lo exige)
+export const NOTA_MIN = 5
+export const NOTA_MAX = 10
+export const MENSAJE_RANGO = `Las calificaciones tienen que estar entre ${NOTA_MIN} y ${NOTA_MAX}`
+export const notaEnRango = (valor) => {
+  const n = numeroONull(valor)
+  return n !== null && n >= NOTA_MIN && n <= NOTA_MAX
+}
+
+// Revisa lo que cargó la mesa. `notas`: las de los jueces que actúan, como texto. Devuelve el mensaje o ''.
+export function validarCarga({ competidor, notas, esEquipo = false }) {
+  if (!String(competidor ?? '').trim()) return `❌ El nombre del ${esEquipo ? 'equipo' : 'competidor'} es requerido`
+  if (notas.some((n) => numeroONull(n) === null)) return `❌ Se requieren ${notas.length} calificaciones para calcular el puntaje`
+  if (!notas.every(notaEnRango)) return `❌ ${MENSAJE_RANGO}`
+  return ''
+}
+
 // Número, o null si está vacío o no es un número (un campo vacío no es 0)
 export function numeroONull(valor) {
   if (valor === '' || valor === null || valor === undefined) return null

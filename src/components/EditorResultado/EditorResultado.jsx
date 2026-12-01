@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { calcularDeValores, cambiosDesdeValores, validar, valoresIniciales } from '../../lib/editarResultado'
+import { NOTA_MAX, NOTA_MIN } from '../../lib/jurado'
 
 // Formulario para corregir un resultado del historial (jurado o kumite). Usa las clases de Configuración.
 //   resultado: la fila guardada (con `tabla`)   alGuardar(cambios): async, devuelve { ok, mensaje }   alCancelar()
@@ -103,8 +104,8 @@ function EditorResultado({ resultado, torneos = [], alGuardar, alCancelar }) {
                 <input
                   className="config-buscador"
                   type="number"
-                  min="0"
-                  max="10"
+                  min={NOTA_MIN}
+                  max={NOTA_MAX}
                   step="0.1"
                   required
                   aria-label={`Puntaje de ${j.etiqueta}`}

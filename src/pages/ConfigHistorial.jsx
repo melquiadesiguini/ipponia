@@ -192,7 +192,10 @@ function ConfigHistorial() {
                     </td>
                   ))}
                   <td>{f.responsable || '—'}</td>
-                  <td>{f.puntajeFinal !== null ? f.puntajeFinal.toFixed(2) : f.resultadoKumite || '—'}</td>
+                  <td>
+                    {f.puntajeFinal !== null ? f.puntajeFinal.toFixed(2) : f.resultadoKumite || '—'}
+                    {f.observaciones && <div className="historial-nombre-juez">{f.observaciones}</div>}
+                  </td>
                   {puedeEditar && (
                     <td>
                       <span className="config-iconos">

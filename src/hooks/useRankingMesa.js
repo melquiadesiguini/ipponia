@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { leerRanking, limpiarRanking, marcarCierre, resultadoDeCategoria } from '../lib/ranking'
+import { empatesDeRonda, leerRanking, limpiarRanking, marcarCierre, resultadoDeCategoria } from '../lib/ranking'
 
 // Lo que hace la mesa (Kata, Kobudo y Destreza) con el ranking al tocar sus botones.
 //   avanzar()          sube el número de ronda
@@ -7,9 +7,11 @@ import { leerRanking, limpiarRanking, marcarCierre, resultadoDeCategoria } from 
 //   cerrarCategoria()  termina la categoría: borra la ronda y los jueces
 //
 // Devuelve:
-//   vista         lo que la mesa tiene que mostrar: null o { tipo: 'parcial' | 'quitar' | 'ronda' | 'empate' | 'categoria', ranking }
+//   vista         lo que la mesa tiene que mostrar: null o
+//                 { tipo: 'parcial' | 'quitar' | 'ronda' | 'empate-ronda' | 'empate' | 'categoria', ranking }
 //   verRanking()  "Ver ranking" mientras se arma (los 8 mejores)
-//   siguienteRonda()   avanza la ronda y muestra los 8 mejores de la que terminó (también en la pantalla pública)
+//   siguienteRonda()   avanza la ronda y muestra los 8 mejores de la que terminó (también en la pantalla pública).
+//                      Con un empate entre los 8 mejores no avanza: muestra el empate para desempatar
 //   finalizar()        con empate en el podio no cierra: muestra el empate para desempatar. Si no, muestra el podio
 //                      (3 mejores) y pide confirmar. Sin puntajes cargados, cierra la categoría directamente.
 //   confirmarCategoria()  cierra la categoría y borra el ranking: el podio sale de la pantalla pública
@@ -42,6 +44,11 @@ export default function useRankingMesa({ avanzar, cerrarResultado, cerrarCategor
     },
     siguienteRonda: () => {
       const hayPuntajes = leerRanking() !== null
+      if (empatesDeRonda(leerRanking()).length > 0) {
+        cerrarResultado()
+        mostrar('empate-ronda', 'empate')
+        return
+      }
       avanzar()
       cerrarResultado()
       if (hayPuntajes) mostrar('ronda', 'ronda')

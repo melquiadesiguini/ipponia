@@ -502,3 +502,24 @@
 .pk-aka .pk-falta-marcada {
   background: #a6332a;
 }
+
+/* "Resultado por Hantei": deciden los jueces */
+.pk-hantei {
+  background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%);
+}
+
+.pk-hantei-titulo {
+  max-width: 92vw;
+  color: #ffd54f;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+  font-size: clamp(40px, 13vh, 190px);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.pk-ganador-hantei {
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  font-size: clamp(18px, 4vh, 56px);
+}

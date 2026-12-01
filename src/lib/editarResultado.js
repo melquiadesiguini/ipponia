@@ -1,4 +1,4 @@
-import { calcularPuntaje, numeroONull } from './jurado.js'
+import { MENSAJE_RANGO, calcularPuntaje, notaEnRango, numeroONull } from './jurado.js'
 
 // Corregir un resultado del historial: de la fila guardada a los valores del formulario, validación y
 // los cambios que se mandan a la base. Código puro (sin red ni navegador): lo prueba `npm run test:db`.
@@ -68,8 +68,7 @@ export function validar(v) {
   if (!texto(v.competidor)) return v.modulo === 'destreza' ? 'El nombre del equipo es obligatorio.' : 'El nombre del competidor es obligatorio.'
   if (!enteroOVacio(v.ronda, 1, 999)) return 'La ronda tiene que ser un número entero de 1 a 999.'
   for (const j of v.jueces) {
-    const n = numeroONull(j.puntaje)
-    if (n === null || n < 0 || n > 10) return `El puntaje de ${j.etiqueta} tiene que estar entre 0 y 10.`
+    if (!notaEnRango(j.puntaje)) return `${j.etiqueta}: ${MENSAJE_RANGO.toLowerCase()}.`
   }
   return ''
 }

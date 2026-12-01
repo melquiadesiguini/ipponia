@@ -11,6 +11,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { filaJurado, filaKumite } from '../../src/lib/filasResultados.js'
+import { filaDeResultado as filaDeHistorial } from '../../src/lib/historial.js'
 import { calcularPuntaje } from '../../src/lib/jurado.js'
 import { valoresIniciales, validar, cambiosDesdeValores, calcularDeValores } from '../../src/lib/editarResultado.js'
 import { mensajeParaCliente } from '../../src/lib/mensajeCliente.js'
@@ -662,7 +663,8 @@ const corregido = agregarResultado(orden([['Ana', 20], ['Beto', 25]]), { ...grup
 prueba('si el mismo competidor puntúa de nuevo, vale el último puntaje (sin repetirlo ni distinguir mayúsculas)', corregido.filas.length === 2 && posiciones(corregido.filas)[0].competidor === 'ana' && posiciones(corregido.filas)[0].puntaje === 27)
 const otraRonda = agregarResultado(rk, { ...grupo, ronda: 2, competidor: 'Zoe', puntaje: 10, ahora: 9000 })
 prueba('el primer puntaje de otra ronda empieza un ranking nuevo', otraRonda.filas.length === 1 && otraRonda.ronda === 2)
-prueba('lo mismo con otro módulo u otra área', agregarResultado(rk, { ...grupo, modulo: 'Kobudo', competidor: 'Zoe', puntaje: 10 }).filas.length === 1 && agregarResultado(rk, { ...grupo, area: 3, competidor: 'Zoe', puntaje: 10 }).filas.length === 1)
+prueba('lo mismo con otro módulo', agregarResultado(rk, { ...grupo, modulo: 'Kobudo', competidor: 'Zoe', puntaje: 10 }).filas.length === 1)
+prueba('cambiar el área no borra el ranking: la lista sigue y toma el área nueva', agregarResultado(rk, { ...grupo, area: 3, competidor: 'Zoe', puntaje: 10 }).filas.length === rk.filas.length + 1 && agregarResultado(rk, { ...grupo, area: 3, competidor: 'Zoe', puntaje: 10 }).area === 3)
 prueba('sin nombre no se pierde el resultado ni se pisa con otro', agregarResultado(agregarResultado(null, { ...grupo, competidor: '', puntaje: 5, ahora: 1 }), { ...grupo, competidor: '', puntaje: 6, ahora: 2 }).filas.length === 2)
 prueba('con pocos competidores se muestran los que hay', posiciones(orden([['A', 5]]).filas).length === 1 && posiciones([]).length === 0)
 
@@ -767,6 +769,49 @@ limpiarRanking(almacen)
 prueba('"Finalizar categoría" lo borra', leerRanking(almacen, 3000) === null)
 mem.set('tm-ranking', '{no es json')
 prueba('un dato dañado no rompe la pantalla pública', leerRanking(almacen, 3000) === null)
+
+// ---------------------------------------------------------------- 14) Detalle de resultados y notas de 5 a 10
+console.log('\n14) Detalle de los resultados y notas de 5 a 10')
+const orgD = (await uno(`insert into public.organizaciones (nombre, slug) values ('Prueba Notas', 'prueba-notas') returning id`)).id
+const autor = U.superadmin
+await db.exec(`insert into public.torneos (id, organizacion_id, nombre, estado) values ('${id(901)}', '${orgD}', 'Torneo de notas', 'activo')`)
+const meter = (tabla, fila) => {
+  const completa = { organizacion_id: orgD, creado_por: autor, ...fila }
+  const cols = Object.keys(completa).map((c) => `"${c}"`).join(', ')
+  return db.query(`insert into public.${tabla} (${cols}) select ${cols} from jsonb_populate_record(null::public.${tabla}, $1::jsonb) returning *`, [JSON.stringify(completa)])
+}
+// lo mismo que arman las pantallas
+const cargaJurado = (modulo, notas, extra = {}) =>
+  filaJurado(modulo, { competitor: 'Ana', judgeSystem: 3, finalScore: notas.reduce((a, b) => a + b, 0), jueces: notas.map((puntaje, i) => ({ numero: i + 1, nombre: '', puntaje, incluido: true })), ...extra })
+const destrezaD = (await meter('resultados_jurado', cargaJurado('destreza', [7, 7, 7], { tipoCarga: 'desempate', duracionRestanteMs: 12340.4 }))).rows[0]
+prueba('se guardan el tipo de carga y el tiempo de Destreza', destrezaD.tipo_carga === 'desempate' && destrezaD.duracion_restante_ms === 12340)
+const kataD = (await meter('resultados_jurado', cargaJurado('kata', [5, 10, 7.5], { tipoCarga: 'correccion', duracionRestanteMs: 999 }))).rows[0]
+prueba('se aceptan los extremos 5 y 10, y en Kata no se guarda tiempo', kataD.tipo_carga === 'correccion' && kataD.duracion_restante_ms === null)
+prueba('la base rechaza una nota menor a 5', await falla(() => meter('resultados_jurado', cargaJurado('kata', [4.9, 7, 7])), 'entre 5 y 10'))
+prueba('la base rechaza un tipo de carga desconocido', await falla(() => meter('resultados_jurado', { ...cargaJurado('kata', [7, 7, 7]), tipo_carga: 'otro' }), 'check'))
+prueba('no se puede cambiar una nota a menos de 5', await falla(() => db.exec(`update public.resultados_jurado set juez1_puntaje = 4 where id = '${kataD.id}'`), 'entre 5 y 10'))
+
+// un resultado anterior a la regla, con una nota baja
+await db.exec(`alter table public.resultados_jurado disable trigger jurado_notas`)
+const vieja = (await meter('resultados_jurado', cargaJurado('kata', [3, 7, 7]))).rows[0]
+await db.exec(`alter table public.resultados_jurado enable trigger jurado_notas`)
+const seEdita = await falla(() => db.exec(`update public.resultados_jurado set competidor = 'Ana María' where id = '${vieja.id}'`))
+prueba('un resultado viejo con una nota menor a 5 se puede seguir tocando si no se cambian las notas', seEdita === false)
+prueba('pero si se cambian sus notas, tienen que quedar en rango', await falla(() => db.exec(`update public.resultados_jurado set juez2_puntaje = 8 where id = '${vieja.id}'`), 'entre 5 y 10'))
+
+const previo = { shiro: 2, aka: 2, faltas: { shiro: { chukoku: ['KEIK'] }, aka: {} } }
+const kumD = (await meter('resultados_kumite', filaKumite({ nombreShiro: 'Ana', nombreAka: 'Beto', shiroTotal: 0, akaTotal: 0, ganador: 'Ana', ladoGanador: 'shiro', enchoSen: true, hantei: true, combatePrevio: previo, origen: 'kansa' }))).rows[0]
+prueba('se guardan origen, Hantei y el combate anterior al Encho-Sen', kumD.origen === 'kansa' && kumD.hantei === true && kumD.combate_previo.shiro === 2 && kumD.combate_previo.faltas.shiro.chukoku[0] === 'KEIK')
+const kumViejo = (await meter('resultados_kumite', { puntaje_shiro: 3, puntaje_aka: 1 })).rows[0]
+prueba('la versión anterior de la app puede seguir guardando (columnas con valor por defecto)', kumViejo.hantei === false && kumViejo.origen === null && kumViejo.combate_previo === null)
+
+const textoDe = (fila, tabla) => filaDeHistorial({ ...fila, tabla, creado_en: new Date().toISOString() }).observaciones
+prueba('el Historial explica un combate por Hantei cargado por Kansa', textoDe(kumD, 'kumite') === 'Cargado por Kansa · Encho-Sen (antes 2 - 2) · Definido por Hantei', textoDe(kumD, 'kumite'))
+prueba('y un resultado de Destreza con desempate y tiempo', textoDe(destrezaD, 'jurado') === 'Pasada de desempate · Tiempo restante 00:12.34', textoDe(destrezaD, 'jurado'))
+prueba('un resultado común no lleva observaciones', textoDe(kumViejo, 'kumite') === '')
+
+const sinTorneo = await falla(() => db.exec(`delete from public.torneos where id = '${id(901)}'`))
+prueba('borrar un torneo con resultados viejos (nota menor a 5) no falla', sinTorneo === false)
 
 console.log(`\nResultado: ${ok} pruebas correctas, ${fallos} fallidas.`)
 process.exit(fallos ? 1 : 0)

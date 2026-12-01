@@ -13,7 +13,7 @@ function RondaField() {
         inputMode="numeric"
         value={ronda}
         onChange={(e) => setRonda(e.target.value)}
-        placeholder="–"
+        placeholder="1"
         maxLength={3}
         aria-label="Número de ronda"
       />

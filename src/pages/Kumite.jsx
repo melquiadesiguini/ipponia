@@ -5,13 +5,37 @@ import AreaField from '../components/AreaField/AreaField'
 import ResponsableField from '../components/ResponsableField/ResponsableField'
 import { leerResponsable } from '../hooks/useResponsableMesa'
 import useTorneoAbierto, { MENSAJE_SIN_TORNEO } from '../hooks/useTorneoAbierto'
-import { guardarResultado, mensajeGuardado } from '../lib/resultados'
 import Timer from '../components/Timer/Timer'
 import Marcador from '../components/Marcador/Marcador'
+import { AvisoMesa, SinConfirmar } from '../components/Mesa/Mesa'
+import useAuth from '../hooks/useAuth'
 import useCountUp from '../hooks/useCountUp'
 import useFitToScreen from '../hooks/useFitToScreen'
 import useAlturaHeader from '../hooks/useAlturaHeader'
+import useAvisoAlSalir from '../hooks/useAvisoAlSalir'
+import useEnvioResultado from '../hooks/useEnvioResultado'
 import { openPublicDisplay, usePublishLive } from '../hooks/usePublicDisplay'
+import { borrarBorrador, claveBorrador, guardarBorrador, leerBorrador } from '../lib/borrador'
+import {
+  agotarTiempo,
+  alternarFalta,
+  alternarSalida,
+  anularHantei,
+  combateNuevo,
+  combateSinCargas,
+  decidirHantei,
+  esCombate,
+  esLado,
+  iniciarEnchoSen,
+  puedeMarcarFalta,
+  puedeMarcarSalida,
+  puedeSumar,
+  reanudarTiempo,
+  resultadoDe,
+  rivalDe,
+  sumarTecnica,
+  totalDe,
+} from '../lib/kumite'
 import '../pages/Kumite.css'
 
 // Duraciones del combate (en milisegundos)
@@ -22,6 +46,14 @@ const ESCALA_MAXIMA_TABLERO = 3
 
 const DURACION_COMBATE = 60 * 1000
 const DURACION_ENCHO_SEN = 60 * 1000
+
+const NOMBRE_POR_DEFECTO = { shiro: 'SHIRO (BLANCO)', aka: 'AKA (ROJO)' }
+
+// El combate que había quedado sin terminar en este dispositivo, si lo hay
+function leerCombateGuardado(clave) {
+  const borrador = leerBorrador(clave)
+  return borrador && esCombate(borrador.combate) ? borrador : null
+}
 
 // `modoKansa`: es el mismo tablero que la Mesa, pero independiente: no publica nada
 // para la pantalla pública ni toca el tablero de la Mesa (cada ventana lleva su combate).
@@ -50,160 +82,58 @@ function Kumite({ modoKansa = false, sistemaJueces = null }) {
     else if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
   }
 
-  const [categoria, setCategoria] = useState('')
+  const { user } = useAuth()
+  const clave = claveBorrador(user?.id, modoKansa ? 'kumite-kansa' : 'kumite-mesa')
+  const [borrador] = useState(() => leerCombateGuardado(clave))
   const { sinTorneo } = useTorneoAbierto()
-  const [duration, setDuration] = useState(DURACION_COMBATE)
-  const [timerActive, setTimerActive] = useState(false)
+  const { aviso, enviar, mostrarError, cerrarAviso } = useEnvioResultado()
 
-  const [nombres, setNombres] = useState({ shiro: '', aka: '' })
+  const [categoria, setCategoria] = useState(borrador?.categoria ?? '')
+  const [duration, setDuration] = useState(borrador?.duration ?? DURACION_COMBATE)
+  const [timerActive, setTimerActive] = useState(false) // un combate recuperado vuelve en pausa
+  const [nombres, setNombres] = useState(borrador?.nombres ?? { shiro: '', aka: '' })
+  // Todo lo que pasó en el combate. El ganador se calcula a partir de esto (ver lib/kumite.js)
+  const [combate, setCombate] = useState(() => borrador?.combate ?? combateNuevo())
+  // Kansa guarda con un botón; una vez guardado, el tablero queda bloqueado hasta "Nuevo combate"
+  const [guardadoKansa, setGuardadoKansa] = useState(borrador?.guardado ?? false)
+  // al recuperar un combate el cartel arranca cerrado: no aparece solo en la pantalla pública
+  const [cartelVisible, setCartelVisible] = useState(false)
+
+  const resultado = resultadoDe(combate)
+  const ganador = esLado(resultado.ganador) ? resultado.ganador : null
+  const porHantei = resultado.motivo === 'hantei'
+  // hay ganador pero todavía no está en el Historial: se puede corregir
+  const sinConfirmar = ganador !== null && !guardadoKansa
+
   const cambiarNombre = (competidor, valor) => {
     setNombres((prev) => ({ ...prev, [competidor]: valor }))
   }
-  const nombreDe = (competidor) =>
-    nombres[competidor].trim() ||
-    (competidor === 'shiro' ? 'SHIRO (BLANCO)' : 'AKA (ROJO)')
-
-  const estadoVacio = () => ({ ippon: 0, nibon: 0, sanbon: 0, penalizacion: 0 })
-  const [estado, setEstado] = useState({
-    shiro: estadoVacio(),
-    aka: estadoVacio(),
-  })
-
-  const faltasVacias = () => ({ chukoku: [], mubobi: [], jogai: [] })
-  const [faltas, setFaltas] = useState({
-    shiro: faltasVacias(),
-    aka: faltasVacias(),
-  })
-
-  // null | 'shiro' | 'aka' | 'empate'
-  const [ganador, setGanador] = useState(null)
-  // Cómo salió el guardado del combate: null | { tipo: 'ok' | 'pendiente' | 'error', texto }
-  const [guardado, setGuardado] = useState(null)
-  const ultimoGuardado = useRef('')
-  const [enchoSen, setEnchoSen] = useState(false)
-  const [resultadoVisible, setResultadoVisible] = useState(true)
-
-  const oponenteDe = (competidor) => (competidor === 'shiro' ? 'aka' : 'shiro')
-
-  // Puntos que se le suman al RIVAL al marcar cada falta
-  const PUNTOS_POR_FALTA = { KEIK: 1, 'H-CH': 2, HANS: 3, J2: 1, J3: 2, J4: 3 }
-  const esFaltaGanadora = (columna) => columna === 'HANS' || columna === 'J4'
-
-  // Salida del combate (SHIKAKU / KIKEN / ORDEN MÉDICA): gana el otro competidor.
-  // null | { competidor, motivo }
-  const [salida, setSalida] = useState(null)
-
-  // Calcular el total a partir de un objeto de estado de competidor
-  const calcularTotalDesde = (estadoCompetidor) =>
-    estadoCompetidor.ippon * 1 +
-    estadoCompetidor.nibon * 2 +
-    estadoCompetidor.sanbon * 3 +
-    estadoCompetidor.penalizacion
-
-  // Calcular totales
-  const calcularTotal = (competidor) => calcularTotalDesde(estado[competidor])
+  const nombreDe = (competidor) => nombres[competidor].trim() || NOMBRE_POR_DEFECTO[competidor]
 
   // Puntaje animado que se muestra en el cartel de ganador
-  const puntajeGanadorAnimado = useCountUp(
-    ganador && ganador !== 'empate' ? calcularTotal(ganador) : 0
-  )
+  const puntajeGanadorAnimado = useCountUp(ganador ? totalDe(combate, ganador) : 0)
 
-  // Si el competidor llegó a 9 puntos, queda como ganador
-  const verificarGanadorPorPuntos = (competidor, estadoCompetidor) => {
-    if (!ganador && calcularTotalDesde(estadoCompetidor) >= 9) {
-      setGanador(competidor)
-      setResultadoVisible(true)
-    }
+  // Aplica algo que pasó en el combate (una de las acciones de lib/kumite.js)
+  const aplicar = (accion) => {
+    if (guardadoKansa) return
+    const siguiente = accion(combate)
+    if (siguiente === combate) return
+    const despues = resultadoDe(siguiente)
+    setCombate(siguiente)
+    // con el combate definido (o por definir) el reloj se detiene
+    if (despues.ganador) setTimerActive(false)
+    // el cartel se abre cuando aparece un ganador; mientras se corrige de un ganador a otro no salta solo
+    if (esLado(despues.ganador) && !ganador) setCartelVisible(true)
+    if (!esLado(despues.ganador)) setCartelVisible(false)
   }
 
-  // Modificar puntos
-  const modificarPunto = (competidor, tipo, valor) => {
-    const nuevoValor = estado[competidor][tipo] + valor
-    if (nuevoValor < 0) return
+  const modificarPunto = (competidor, tipo, valor) => aplicar((c) => sumarTecnica(c, competidor, tipo, valor))
+  const modificarFalta = (competidor, fila, columna) => aplicar((c) => alternarFalta(c, competidor, fila, columna))
+  const modificarSalida = (competidor, motivo) => aplicar((c) => alternarSalida(c, competidor, motivo))
+  const elegirPorHantei = (lado) => aplicar((c) => decidirHantei(c, lado))
 
-    const nuevoEstadoCompetidor = { ...estado[competidor], [tipo]: nuevoValor }
-    setEstado((prev) => ({
-      ...prev,
-      [competidor]: nuevoEstadoCompetidor,
-    }))
-    verificarGanadorPorPuntos(competidor, nuevoEstadoCompetidor)
-  }
-
-  // Marcar/desmarcar una falta (permite seleccionar varias columnas por fila)
-  const modificarFalta = (competidor, fila, columna) => {
-    const oponente = oponenteDe(competidor)
-    const yaMarcada = faltas[competidor][fila].includes(columna)
-    const nuevasColumnas = yaMarcada
-      ? faltas[competidor][fila].filter((c) => c !== columna)
-      : [...faltas[competidor][fila], columna]
-
-    setFaltas((prev) => ({
-      ...prev,
-      [competidor]: {
-        ...prev[competidor],
-        [fila]: nuevasColumnas,
-      },
-    }))
-
-    const puntos = PUNTOS_POR_FALTA[columna] || 0
-    if (puntos > 0) {
-      const nuevoEstadoOponente = {
-        ...estado[oponente],
-        penalizacion: Math.max(
-          0,
-          estado[oponente].penalizacion + (yaMarcada ? -puntos : puntos)
-        ),
-      }
-      setEstado((prev) => ({
-        ...prev,
-        [oponente]: nuevoEstadoOponente,
-      }))
-      verificarGanadorPorPuntos(oponente, nuevoEstadoOponente)
-    }
-
-    if (esFaltaGanadora(columna)) {
-      setGanador(yaMarcada ? null : oponente)
-      if (!yaMarcada) setResultadoVisible(true)
-    }
-  }
-
-  // Marcar/desmarcar la salida de un competidor: el rival queda como ganador
-  const modificarSalida = (competidor, motivo) => {
-    if (salida?.competidor === competidor && salida.motivo === motivo) {
-      setSalida(null)
-      setGanador(null)
-      return
-    }
-    setSalida({ competidor, motivo })
-    setGanador(oponenteDe(competidor))
-    setResultadoVisible(true)
-    setTimerActive(false)
-  }
-
-  // Al agotarse el tiempo: gana quien tenga más puntos, o empate (Encho-Sen)
-  const handleTimeUp = () => {
-    if (ganador) return
-    const totalShiro = calcularTotal('shiro')
-    const totalAka = calcularTotal('aka')
-    if (totalShiro > totalAka) setGanador('shiro')
-    else if (totalAka > totalShiro) setGanador('aka')
-    else setGanador('empate')
-    setResultadoVisible(true)
-  }
-
-  // Iniciar el combate extra en caso de empate
-  const iniciarEnchoSen = () => {
-    setEstado({
-      shiro: estadoVacio(),
-      aka: estadoVacio(),
-    })
-    setFaltas({
-      shiro: faltasVacias(),
-      aka: faltasVacias(),
-    })
-    setGanador(null)
-    setSalida(null)
-    setEnchoSen(true)
+  const comenzarEnchoSen = () => {
+    aplicar(iniciarEnchoSen)
     setTimerActive(false)
     setDuration(DURACION_ENCHO_SEN)
   }
@@ -211,12 +141,16 @@ function Kumite({ modoKansa = false, sistemaJueces = null }) {
   // Control de cronómetro
   const controlTimer = (accion) => {
     if (accion === 'start') {
-      setTimerActive(true)
+      // con 00:00 no hay nada que correr, y con el combate definido el reloj queda detenido
+      if (duration > 0 && !resultado.ganador) setTimerActive(true)
     } else if (accion === 'pause') {
       setTimerActive(false)
     } else if (accion === 'reset') {
+      if (guardadoKansa) return
+      if (combate.tiempoAgotado && !confirm('El tiempo ya terminó. Si reiniciás el reloj se anula el resultado por tiempo. ¿Seguro?')) return
       setTimerActive(false)
-      setDuration(enchoSen ? DURACION_ENCHO_SEN : DURACION_COMBATE)
+      setDuration(combate.enchoSen ? DURACION_ENCHO_SEN : DURACION_COMBATE)
+      aplicar(reanudarTiempo)
     }
   }
 
@@ -275,113 +209,121 @@ function Kumite({ modoKansa = false, sistemaJueces = null }) {
     }
   }, [modoKansa])
 
-  const nombreResultado = (valor) => {
-    if (valor === 'shiro') return nombreDe('shiro')
-    if (valor === 'aka') return nombreDe('aka')
-    return 'EMPATE'
-  }
-
   // Deja el combate listo para uno nuevo (puntajes, faltas, nombres, timer y resultado)
   const resetCombate = () => {
-    setEstado({
-      shiro: estadoVacio(),
-      aka: estadoVacio(),
-    })
-    setFaltas({
-      shiro: faltasVacias(),
-      aka: faltasVacias(),
-    })
+    setCombate(combateNuevo())
     setNombres({ shiro: '', aka: '' })
-    setGanador(null)
-    setSalida(null)
-    setEnchoSen(false)
-    setResultadoVisible(true)
+    setGuardadoKansa(false)
+    setCartelVisible(false)
     setTimerActive(false)
     setDuration(DURACION_COMBATE)
-    setGuardado(null)
-    ultimoGuardado.current = ''
   }
 
-  // Guarda el resultado del combate en el historial (sin reiniciar). En la Mesa se hace solo, apenas hay ganador;
-  // en Kansa, con el botón. Sin conexión queda en este dispositivo y se envía cuando vuelve internet.
-  const guardarCombate = () => {
-    // sin torneo abierto no se guarda nada (la base también lo rechaza)
+  // Confirma el resultado: recién acá va al Historial (antes se puede corregir todo lo que haga falta).
+  // Sin conexión queda en este dispositivo y se envía cuando vuelve internet.
+  const confirmarCombate = () => {
+    if (!sinConfirmar) return
+    // sin torneo abierto no se guarda nada (la base también lo rechaza); el combate queda en pantalla
     if (sinTorneo) {
-      setGuardado({ tipo: 'error', texto: MENSAJE_SIN_TORNEO })
+      mostrarError(MENSAJE_SIN_TORNEO)
       return
     }
-    const shiroTotal = calcularTotal('shiro')
-    const akaTotal = calcularTotal('aka')
-
-    // el mismo resultado no se guarda dos veces (por ejemplo, si se pulsa el botón de nuevo)
-    const firma = JSON.stringify([ganador, enchoSen, nombres, shiroTotal, akaTotal, categoria, salida])
-    if (ultimoGuardado.current === firma) return
-    ultimoGuardado.current = firma
-
-    guardarResultado({
-      modulo: 'kumite',
-      payload: {
-        categoria,
-        nombreShiro: nombreDe('shiro'),
-        nombreAka: nombreDe('aka'),
-        shiroTotal,
-        akaTotal,
-        ganador: nombreResultado(ganador),
-        ladoGanador: ganador ?? 'empate',
-        faltas,
-        salida,
-        enchoSen,
-        duracionRestanteMs: duration,
-        responsableMesa: leerResponsable().trim(),
-        sistemaJueces,
-        guardadoEn: new Date().toISOString(),
-      },
-    }).then((r) => {
-      if (r.ok) {
-        setGuardado({ tipo: 'ok', texto: 'Combate guardado en la nube.' })
-      } else if (r.pendiente) {
-        setGuardado({ tipo: 'pendiente', texto: '' }) // sin conexión: no se muestra ningún cartel, el combate se envía solo
-      } else {
-        ultimoGuardado.current = '' // para poder reintentar
-        setGuardado({ tipo: 'error', texto: mensajeGuardado(r) })
-      }
+    enviar('kumite', {
+      categoria,
+      nombreShiro: nombreDe('shiro'),
+      nombreAka: nombreDe('aka'),
+      shiroTotal: totalDe(combate, 'shiro'),
+      akaTotal: totalDe(combate, 'aka'),
+      ganador: nombreDe(ganador),
+      ladoGanador: ganador,
+      faltas: combate.faltas,
+      salida: combate.salida,
+      enchoSen: combate.enchoSen,
+      hantei: porHantei,
+      combatePrevio: combate.combatePrevio,
+      origen: modoKansa ? 'kansa' : 'mesa',
+      duracionRestanteMs: duration,
+      responsableMesa: leerResponsable().trim(),
+      sistemaJueces,
+      guardadoEn: new Date().toISOString(),
     })
+    if (modoKansa) setGuardadoKansa(true)
+    else resetCombate()
   }
 
-  // Guardado automático de la Mesa: al aparecer el ganador (el empate no se guarda: se define en Encho-Sen)
-  const guardarAutomaticoRef = useRef(guardarCombate)
-  useEffect(() => {
-    guardarAutomaticoRef.current = guardarCombate
-  })
-  useEffect(() => {
-    if (modoKansa || !ganador || ganador === 'empate') return
-    guardarAutomaticoRef.current()
-  }, [ganador, modoKansa])
-
-  // Reiniciar combate (botón CANCELAR, con confirmación)
+  // Empieza otro combate SIN guardar el actual (si hay algo cargado, pregunta antes)
+  const descartarCombate = (pregunta) => {
+    const nadaQuePerder = guardadoKansa || (combateSinCargas(combate) && !nombres.shiro && !nombres.aka)
+    if (nadaQuePerder || confirm(pregunta)) resetCombate()
+  }
+  const cancelarCombate = () => descartarCombate('El combate no se va a guardar. ¿Seguro que querés cancelarlo?')
+  // con un ganador sin confirmar, "Nuevo combate" muestra el cartel para confirmarlo
   const nuevoCombate = () => {
-    if (confirm('¿Seguro que querés iniciar un nuevo combate?')) {
-      resetCombate()
-    }
+    if (sinConfirmar) setCartelVisible(true)
+    else descartarCombate('El combate actual no se va a guardar. ¿Empezar uno nuevo?')
   }
 
-  const reiniciarCombateCompleto = () => {
-    if (confirm('¿Seguro que querés reiniciar el combate actual?')) {
-      resetCombate()
-    }
-  }
+  // El combate en curso se guarda en este dispositivo: sobrevive a recargar o pasar por otro módulo.
+  // Con el reloj corriendo se anota de a un segundo, para no escribir 30 veces por segundo.
+  const duracionDelBorrador = timerActive ? Math.ceil(duration / 1000) * 1000 : duration
+  useEffect(() => {
+    const vacio =
+      !categoria && !nombres.shiro && !nombres.aka && combateSinCargas(combate) && duracionDelBorrador === DURACION_COMBATE
+    if (vacio) borrarBorrador(clave)
+    else guardarBorrador(clave, { categoria, nombres, combate, duration: duracionDelBorrador, guardado: guardadoKansa })
+  }, [clave, categoria, nombres, combate, duracionDelBorrador, guardadoKansa])
+
+  useAvisoAlSalir(sinConfirmar)
 
   // Publica el marcador en vivo para la pantalla pública (segundo monitor)
   usePublishLive({
     tipo: 'kumite',
     categoria,
     duration,
-    enchoSen,
+    enchoSen: combate.enchoSen,
+    hantei: resultado.ganador === 'hantei',
     // el cartel de ganador se refleja en la pantalla pública mientras esté abierto
-    ganador: ganador && ganador !== 'empate' && resultadoVisible ? ganador : null,
-    shiro: { nombre: nombres.shiro.trim(), total: calcularTotal('shiro'), faltas: faltas.shiro },
-    aka: { nombre: nombres.aka.trim(), total: calcularTotal('aka'), faltas: faltas.aka },
+    ganador: cartelVisible ? ganador : null,
+    porHantei,
+    shiro: { nombre: nombres.shiro.trim(), total: totalDe(combate, 'shiro'), faltas: combate.faltas.shiro },
+    aka: { nombre: nombres.aka.trim(), total: totalDe(combate, 'aka'), faltas: combate.faltas.aka },
   }, !modoKansa)
+
+  const marcador = (lado, titulo, color) => (
+    <Marcador
+      titulo={titulo}
+      tipo={lado}
+      puntos={combate.tecnicas[lado]}
+      total={totalDe(combate, lado)}
+      onModificar={modificarPunto}
+      faltas={combate.faltas[lado]}
+      faltasHeredadas={combate.heredadas[lado]}
+      onFalta={modificarFalta}
+      nombre={nombres[lado]}
+      onNombreChange={cambiarNombre}
+      salida={combate.salida?.competidor === lado ? combate.salida.motivo : null}
+      onSalida={modificarSalida}
+      bloqueado={guardadoKansa}
+      sumarBloqueado={!puedeSumar(combate)}
+      faltaBloqueada={(fila, columna) => !puedeMarcarFalta(combate, lado, fila, columna)}
+      salidaBloqueada={(motivo) => !puedeMarcarSalida(combate, lado, motivo)}
+      color={color}
+    />
+  )
+
+  const campoCategoria = (
+    <div className="categoria-field">
+      <label>CATEGORÍA</label>
+      <input
+        type="text"
+        value={categoria}
+        onChange={(e) => setCategoria(e.target.value)}
+        placeholder="Nombre de la categoría"
+        disabled={guardadoKansa}
+      />
+    </div>
+  )
+
   return (
     <>
       {!pantallaCompleta && <Header />}
@@ -427,105 +369,86 @@ function Kumite({ modoKansa = false, sistemaJueces = null }) {
                 setDuration={setDuration}
                 timerActive={timerActive}
                 controlTimer={controlTimer}
-                onTimeUp={handleTimeUp}
+                onTimeUp={() => aplicar(agotarTiempo)}
+                onEditar={(ms) => ms > 0 && aplicar(reanudarTiempo)}
               />
             </div>
           )}
 
-          {/* Sección de Categoría y cronómetro (Kansa no la ve) */}
-          {!modoKansa && (
-          <div className="kumite-controls">
-            <AreaField variante="campo" />
-            <ResponsableField variante="campo" />
-            <div className="categoria-field">
-              <label>CATEGORÍA</label>
-              <input
-                type="text"
-                value={categoria}
-                onChange={(e) => setCategoria(e.target.value)}
-                placeholder="Nombre de la categoría"
-              />
-            </div>
+          {/* Sección de Categoría y cronómetro (Kansa solo ve la categoría) */}
+          {modoKansa ? (
+            <div className="kumite-controls">{campoCategoria}</div>
+          ) : (
+            <div className="kumite-controls">
+              <AreaField variante="campo" />
+              <ResponsableField variante="campo" />
+              {campoCategoria}
 
-            <div className="timer-buttons">
-              {/* Un solo botón: inicia o pausa según el estado del cronómetro */}
-              <button
-                ref={botonInicioRef}
-                onClick={() => controlTimer(timerActive ? 'pause' : 'start')}
-                className={`btn-timer ${timerActive ? 'btn-pause' : 'btn-start'}`}
-                title={timerActive ? 'Pausar (Espacio)' : 'Iniciar (Espacio)'}
-              >
-                {timerActive ? 'PAUSAR' : 'INICIAR'}
-              </button>
-              <button
-                onClick={() => controlTimer('reset')}
-                className="btn-timer btn-reset"
-                title="Reiniciar (R)"
-              >
-                REINICIAR
-              </button>
-            </div>
+              <div className="timer-buttons">
+                {/* Un solo botón: inicia o pausa según el estado del cronómetro */}
+                <button
+                  ref={botonInicioRef}
+                  onClick={() => controlTimer(timerActive ? 'pause' : 'start')}
+                  className={`btn-timer ${timerActive ? 'btn-pause' : 'btn-start'}`}
+                  title={timerActive ? 'Pausar (Espacio)' : 'Iniciar (Espacio)'}
+                  disabled={!timerActive && (duration <= 0 || Boolean(resultado.ganador))}
+                >
+                  {timerActive ? 'PAUSAR' : 'INICIAR'}
+                </button>
+                <button
+                  onClick={() => controlTimer('reset')}
+                  className="btn-timer btn-reset"
+                  title="Reiniciar (R)"
+                >
+                  REINICIAR
+                </button>
+              </div>
 
-            {enchoSen && <div className="encho-sen-badge">ENCHO-SEN</div>}
-          </div>
+              {combate.enchoSen && <div className="encho-sen-badge">ENCHO-SEN</div>}
+            </div>
           )}
 
-          {/* Empate: se resuelve con un combate extra */}
-          {ganador === 'empate' && (
+          {/* Empate al terminar el tiempo: se define en el Encho-Sen */}
+          {resultado.ganador === 'empate' && (
             <div className="resultado-banner resultado-empate">
-              <span>¡EMPATE! Se define en un combate extra.</span>
-              <button className="btn-encho-sen" onClick={iniciarEnchoSen}>
+              <span>¡EMPATE! Se define en el Encho-Sen: gana el primer punto.</span>
+              <button className="btn-encho-sen" onClick={comenzarEnchoSen}>
                 INICIAR ENCHO-SEN
               </button>
             </div>
           )}
 
-          {/* Si se cerró el cartel del ganador y el combate no se pudo guardar, el aviso sigue a la vista */}
-          {!modoKansa && ganador && ganador !== 'empate' && !resultadoVisible && guardado?.tipo === 'error' && (
-            <div className="resultado-banner resultado-empate">
-              <span>
-                {guardado.tipo === 'error' ? '⚠️ ' : ''}{guardado.texto}
-              </span>
-              {guardado.tipo === 'error' && (
-                <button className="btn-encho-sen" onClick={guardarCombate}>
-                  REINTENTAR
-                </button>
-              )}
+          {/* Terminó el Encho-Sen sin puntos: deciden los jueces */}
+          {resultado.ganador === 'hantei' && (
+            <div className="resultado-banner resultado-hantei" role="status">
+              <span className="hantei-titulo">RESULTADO POR HANTEI</span>
+              <span>¿Quién ganó según los jueces?</span>
+              <button className="btn-hantei btn-hantei-shiro" onClick={() => elegirPorHantei('shiro')}>
+                Gana {nombreDe('shiro')}
+              </button>
+              <button className="btn-hantei btn-hantei-aka" onClick={() => elegirPorHantei('aka')}>
+                Gana {nombreDe('aka')}
+              </button>
             </div>
           )}
 
+          {sinConfirmar && !cartelVisible && (
+            <SinConfirmar onVer={() => setCartelVisible(true)}>
+              Gana {nombreDe(ganador)}
+              {porHantei ? ' por Hantei' : ''}
+            </SinConfirmar>
+          )}
+          {guardadoKansa && !cartelVisible && (
+            <div className="mesa-aviso mesa-aviso-ok" role="status">
+              Combate guardado. Tocá NUEVO COMBATE para seguir.
+            </div>
+          )}
+          {!cartelVisible && <AvisoMesa aviso={aviso} onCerrar={cerrarAviso} />}
+
           {/* Marcadores */}
           <div className="kumite-marcadores">
-            <Marcador
-              titulo="SHIRO (BLANCO)"
-              tipo="shiro"
-              puntos={estado.shiro}
-              total={calcularTotal('shiro')}
-              onModificar={modificarPunto}
-              faltas={faltas.shiro}
-              onFalta={modificarFalta}
-              nombre={nombres.shiro}
-              onNombreChange={cambiarNombre}
-              salida={salida?.competidor === 'shiro' ? salida.motivo : null}
-              onSalida={modificarSalida}
-              mostrarNombre={!modoKansa}
-              color="blue"
-            />
-            <Marcador
-              titulo="AKA (ROJO)"
-              tipo="aka"
-              puntos={estado.aka}
-              total={calcularTotal('aka')}
-              onModificar={modificarPunto}
-              faltas={faltas.aka}
-              onFalta={modificarFalta}
-              nombre={nombres.aka}
-              onNombreChange={cambiarNombre}
-              salida={salida?.competidor === 'aka' ? salida.motivo : null}
-              onSalida={modificarSalida}
-              mostrarNombre={!modoKansa}
-              color="red"
-            />
+            {marcador('shiro', 'SHIRO (BLANCO)', 'blue')}
+            {marcador('aka', 'AKA (ROJO)', 'red')}
           </div>
 
           {/* Botones finales */}
@@ -533,7 +456,7 @@ function Kumite({ modoKansa = false, sistemaJueces = null }) {
           {!pantallaCompleta && (
           <div className="kumite-footer">
             <button
-              onClick={reiniciarCombateCompleto}
+              onClick={cancelarCombate}
               className="btn-cancelar"
             >
               CANCELAR
@@ -549,10 +472,10 @@ function Kumite({ modoKansa = false, sistemaJueces = null }) {
         </div>
 
         {/* Cartel de ganador */}
-        {ganador && ganador !== 'empate' && resultadoVisible && (
+        {ganador && cartelVisible && (
           <div
             className="resultado-overlay"
-            onClick={() => setResultadoVisible(false)}
+            onClick={() => setCartelVisible(false)}
           >
             <div
               className={`resultado-board ${ganador === 'shiro' ? 'marcador-blue' : 'marcador-red'}`}
@@ -561,13 +484,14 @@ function Kumite({ modoKansa = false, sistemaJueces = null }) {
               <button
                 type="button"
                 className="resultado-close"
-                onClick={() => setResultadoVisible(false)}
+                onClick={() => setCartelVisible(false)}
                 aria-label="Cerrar"
               >
                 &times;
               </button>
 
               <div className="resultado-ganador-label">🏆 GANADOR</div>
+              {porHantei && <div className="resultado-por-hantei">Resultado por Hantei</div>}
               <div className="resultado-nombre-badge">{nombreDe(ganador)}</div>
 
               <div className="resultado-cards">
@@ -579,25 +503,37 @@ function Kumite({ modoKansa = false, sistemaJueces = null }) {
               </div>
 
               <p className="resultado-vs">
-                vs {nombreDe(oponenteDe(ganador))}: {calcularTotal(oponenteDe(ganador))}
+                vs {nombreDe(rivalDe(ganador))}: {totalDe(combate, rivalDe(ganador))}
               </p>
 
-              {guardado && guardado.tipo !== 'pendiente' && (
-                <p className={`resultado-guardado resultado-guardado-${guardado.tipo}`} role="status">
-                  {guardado.tipo === 'ok' ? '✅ ' : guardado.tipo === 'error' ? '⚠️ ' : ''}{guardado.texto}
-                </p>
-              )}
+              <AvisoMesa aviso={aviso} onCerrar={cerrarAviso} />
 
               <div className="resultado-acciones">
-                {/* Mesa: se guarda sola, y el botón solo aparece si falló. Kansa: se guarda con el botón */}
-                {(modoKansa ? guardado?.tipo !== 'ok' && guardado?.tipo !== 'pendiente' : guardado?.tipo === 'error') && (
-                  <button className="btn-save" onClick={guardarCombate}>
-                    {modoKansa ? '💾 Guardar en Historial' : '↻ Reintentar guardado'}
+                {!modoKansa && (
+                  <button className="btn-save" onClick={confirmarCombate}>
+                    ✅ Confirmar y nuevo combate
                   </button>
                 )}
-                <button className="btn-new" onClick={nuevoCombate}>
-                  ➕ Nuevo Combate
-                </button>
+                {modoKansa && !guardadoKansa && (
+                  <button className="btn-save" onClick={confirmarCombate}>
+                    💾 Guardar en Historial
+                  </button>
+                )}
+                {modoKansa && (
+                  <button className="btn-new" onClick={() => descartarCombate('El combate no se guardó en el Historial. ¿Empezar uno nuevo igual?')}>
+                    ➕ Nuevo Combate
+                  </button>
+                )}
+                {porHantei && !guardadoKansa && (
+                  <button className="btn-corregir" onClick={() => aplicar(anularHantei)}>
+                    Cambiar decisión de Hantei
+                  </button>
+                )}
+                {!guardadoKansa && (
+                  <button className="btn-corregir" onClick={() => setCartelVisible(false)}>
+                    ✏️ Corregir
+                  </button>
+                )}
               </div>
             </div>
           </div>

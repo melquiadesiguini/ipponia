@@ -13,9 +13,29 @@ function Marcador({
   color,
   salida,
   onSalida,
-  mostrarNombre = true,
+  faltasHeredadas,
+  bloqueado = false, // el combate ya está guardado: no se puede tocar nada
+  sumarBloqueado = false, // el combate ya está definido: solo se puede restar
+  faltaBloqueada = () => false,
+  salidaBloqueada = () => false,
 }) {
   const totalAnimado = useCountUp(total)
+  const porQueNoSuma = 'Ya hay ganador: para corregir, restá o desmarcá'
+
+  const celdaDeFalta = (fila, col) => {
+    const marcada = faltas[fila].includes(col)
+    const heredada = marcada && faltasHeredadas?.[fila].includes(col)
+    const trabada = bloqueado || faltaBloqueada(fila, col)
+    return (
+      <td
+        key={col}
+        className={`falta-celda ${marcada ? 'falta-marcada' : ''} ${trabada ? 'falta-bloqueada' : ''}`}
+        onClick={trabada ? undefined : () => onFalta(tipo, fila, col)}
+        title={heredada ? 'Viene del tiempo normal: no suma puntos' : trabada && !bloqueado ? porQueNoSuma : undefined}
+        aria-disabled={trabada || undefined}
+      />
+    )
+  }
 
   const tecnicas = [
     { nombre: 'IPPON', puntos: 'ippon', valor: 1 },
@@ -50,16 +70,15 @@ function Marcador({
         {titulo}
       </div>
 
-      {mostrarNombre && (
-        <div className="marcador-nombre">
-          <input
-            type="text"
-            value={nombre}
-            onChange={(e) => onNombreChange(tipo, e.target.value)}
-            placeholder="Nombre del competidor"
-          />
-        </div>
-      )}
+      <div className="marcador-nombre">
+        <input
+          type="text"
+          value={nombre}
+          onChange={(e) => onNombreChange(tipo, e.target.value)}
+          placeholder="Nombre del competidor"
+          disabled={bloqueado}
+        />
+      </div>
 
       <div className="marcador-tecnicas">
         {tecnicas.map((tecnica) => (
@@ -71,6 +90,7 @@ function Marcador({
               <button
                 onClick={() => onModificar(tipo, tecnica.puntos, -1)}
                 className={`btn-control ${buttonColorClass}`}
+                disabled={bloqueado}
               >
                 -
               </button>
@@ -80,6 +100,8 @@ function Marcador({
               <button
                 onClick={() => onModificar(tipo, tecnica.puntos, 1)}
                 className={`btn-control ${buttonColorClass}`}
+                disabled={bloqueado || sumarBloqueado}
+                title={sumarBloqueado && !bloqueado ? porQueNoSuma : undefined}
               >
                 +
               </button>
@@ -102,13 +124,7 @@ function Marcador({
             {filasFaltas.map((fila) => (
               <tr key={fila.clave}>
                 <td className="falta-nombre">{fila.nombre}</td>
-                {columnasFaltas.map((col) => (
-                  <td
-                    key={col}
-                    className={`falta-celda ${faltas[fila.clave].includes(col) ? 'falta-marcada' : ''}`}
-                    onClick={() => onFalta(tipo, fila.clave, col)}
-                  />
-                ))}
+                {columnasFaltas.map((col) => celdaDeFalta(fila.clave, col))}
               </tr>
             ))}
           </tbody>
@@ -128,13 +144,7 @@ function Marcador({
           <tbody>
             <tr>
               <td className="falta-nombre">JOGAI</td>
-              {columnasJogai.map((col) => (
-                <td
-                  key={col}
-                  className={`falta-celda ${faltas.jogai.includes(col) ? 'falta-marcada' : ''}`}
-                  onClick={() => onFalta(tipo, 'jogai', col)}
-                />
-              ))}
+              {columnasJogai.map((col) => celdaDeFalta('jogai', col))}
             </tr>
           </tbody>
         </table>
@@ -152,6 +162,7 @@ function Marcador({
             type="button"
             className={`btn-salida ${salida === motivo ? 'btn-salida-activa' : ''}`}
             onClick={() => onSalida(tipo, motivo)}
+            disabled={bloqueado || salidaBloqueada(motivo)}
             aria-pressed={salida === motivo}
             title={`${motivo} (${detalle}): gana el otro competidor`}
           >
