@@ -350,7 +350,7 @@ function Destreza() {
           </button>
         )}
 
-        <RankingMesa vista={rankingMesa.vista} onCerrar={rankingMesa.cerrarVista} onConfirmar={rankingMesa.confirmarCategoria} />
+        <RankingMesa mesa={rankingMesa} />
 
         {/* En pantalla completa el contenido se ajusta (escala) para ocupar justo el
             100% del ancho y del alto de la pantalla */}

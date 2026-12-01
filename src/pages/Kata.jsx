@@ -312,7 +312,7 @@ function Kata() {
           </button>
         )}
 
-        <RankingMesa vista={rankingMesa.vista} onCerrar={rankingMesa.cerrarVista} onConfirmar={rankingMesa.confirmarCategoria} />
+        <RankingMesa mesa={rankingMesa} />
 
         <div
           className="kata-content"

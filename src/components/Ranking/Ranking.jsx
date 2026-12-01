@@ -43,7 +43,10 @@ export function ListaRanking({ filas, ultimo }) {
 //   ronda      al tocar "Siguiente ronda": los 8 mejores de la ronda que terminó
 //   empate     al tocar "Finalizar categoría" con empate en el podio: hay que desempatar
 //   categoria  al tocar "Finalizar categoría" con el podio definido: resultado de la categoría
-export function RankingMesa({ vista, onCerrar, onConfirmar }) {
+//   quitar     al tocar "Quitar ranking" desde "Ver ranking": confirmación antes de borrarlo
+// `mesa` es lo que devuelve useRankingMesa.
+export function RankingMesa({ mesa }) {
+  const { vista, cerrarVista: onCerrar, confirmarCategoria: onConfirmar, pedirQuitar, cancelarQuitar, quitarRanking } = mesa
   if (!vista) return null
   const { tipo, ranking } = vista
   const filas = posiciones(ranking.filas, tipo === 'categoria' ? PUESTOS_PODIO : MAX_PUESTOS)
@@ -54,6 +57,7 @@ export function RankingMesa({ vista, onCerrar, onConfirmar }) {
     ronda: `Fin de la ronda ${ranking.ronda ?? ''} · los 8 mejores`,
     empate: 'Hay un empate en el podio',
     categoria: 'Resultado de la categoría',
+    quitar: '¿Quitar el ranking?',
   }
 
   return (
@@ -62,7 +66,12 @@ export function RankingMesa({ vista, onCerrar, onConfirmar }) {
         <div className="pr-modal-modulo">{tituloRanking(ranking)}</div>
         <h2 className="pr-modal-titulo">{titulos[tipo]}</h2>
         <ListaRanking filas={filas} ultimo={tipo === 'parcial' ? ranking.ultimo : null} />
-        {empate && <p className="pr-modal-aviso">{empate}</p>}
+        {empate && tipo !== 'quitar' && <p className="pr-modal-aviso">{empate}</p>}
+        {tipo === 'quitar' && (
+          <p className="pr-modal-aviso">
+            Se borra de la pantalla pública y de la mesa, y no se puede deshacer. Los resultados guardados en el Historial no se borran.
+          </p>
+        )}
         <div className="pr-modal-acciones">
           {tipo === 'categoria' ? (
             <>
@@ -70,12 +79,30 @@ export function RankingMesa({ vista, onCerrar, onConfirmar }) {
                 Volver
               </button>
               <button type="button" className="pr-btn pr-btn-primario" onClick={onConfirmar}>
-                Cerrar la categoría
+                Cerrar categoría y quitar podio
+              </button>
+            </>
+          ) : tipo === 'quitar' ? (
+            <>
+              <button type="button" className="pr-btn" onClick={cancelarQuitar}>
+                Cancelar
+              </button>
+              <button type="button" className="pr-btn pr-btn-primario" onClick={quitarRanking}>
+                Sí, quitar el ranking
+              </button>
+            </>
+          ) : tipo === 'parcial' ? (
+            <>
+              <button type="button" className="pr-btn pr-btn-quitar" onClick={pedirQuitar}>
+                Quitar ranking
+              </button>
+              <button type="button" className="pr-btn pr-btn-primario" onClick={onCerrar}>
+                Cerrar
               </button>
             </>
           ) : (
             <button type="button" className="pr-btn pr-btn-primario" onClick={onCerrar}>
-              {tipo === 'ronda' ? `Continuar con la ronda ${(ranking.ronda ?? 0) + 1}` : tipo === 'empate' ? 'Entendido' : 'Cerrar'}
+              {tipo === 'ronda' ? `Continuar con la ronda ${(ranking.ronda ?? 0) + 1}` : 'Entendido'}
             </button>
           )}
         </div>

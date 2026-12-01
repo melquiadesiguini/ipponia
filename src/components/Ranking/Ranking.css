@@ -307,6 +307,7 @@
 
 .pr-modal-acciones {
   display: flex;
+  flex-wrap: wrap; /* en el celular los botones largos pasan abajo */
   justify-content: center;
   gap: 0.75rem;
   margin-top: 1.25rem;
@@ -327,6 +328,13 @@
   background: var(--pr-acento);
   border-color: var(--pr-acento);
   color: #ffffff;
+}
+
+/* "Quitar ranking" es discreto: no compite con el botón principal */
+.pr-btn-quitar {
+  background: transparent;
+  color: var(--pr-texto-2);
+  font-weight: 600;
 }
 
 /* dentro de la ventana, las medidas son fijas (no dependen del alto de la pantalla) */

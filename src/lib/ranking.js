@@ -17,6 +17,7 @@
 //   * Se muestran los 8 primeros puestos (si hay empate en el 8.º, entran todos los empatados).
 //   * "Siguiente ronda" muestra el ranking de la ronda; "Finalizar categoría" muestra el podio (3 primeros) y,
 //     si hay empate en el podio, no cierra la categoría hasta resolverlo (ver `resultadoDeCategoria`).
+//   * El ranking se borra al cerrar la categoría (termina la entrega de premios) o con "Quitar ranking".
 //   * Un ranking de más de 12 horas se considera olvidado (alguien no cerró la categoría) y no se muestra.
 
 export const MAX_PUESTOS = 8
